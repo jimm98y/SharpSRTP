@@ -5,7 +5,7 @@ What SharpSRTP exposes is written down, and a removal from it does not build unt
 - **The API files.** `PublicAPI.Shipped.txt` and `PublicAPI.Unshipped.txt` in `src/SharpSRTP` list
   every public type and member that all four target frameworks share. What only some of them offer
   is in `src/SharpSRTP/PublicAPI/<framework>/`: the `ArraySegment` and `byte[]` overloads of
-  netstandard2.0 and net472, and the `Span` overloads of net8.0 and net10.0. Shipped is the API as
+  netstandard2.0 and net472, and the `Span` overloads of net10.0 and net11.0. Shipped is the API as
   released; Unshipped is what changed since. A public symbol missing from them is a warning, RS0016, until it is
   listed - an addition breaks no one - and a listed one that is gone fails the build with RS0017.
 - **Package validation.** The package being built is compared with the last release
@@ -66,11 +66,11 @@ The baseline is 0.5.8. `CompatibilitySuppressions.xml` holds two kinds of entrie
 - **`ExtendedSrtpProtectionProfile` declares no constants of its own**, against 0.5.8. BouncyCastle
   2.7.0 added them to `SrtpProtectionProfile`, its base class, so `ExtendedSrtpProtectionProfile.X`
   still compiles with the same values; only the field on the derived type is gone.
-- **The frameworks against one another.** net8.0 and later have the `ArraySegment` and `byte[]`
+- **The frameworks against one another.** net10.0 and later have the `ArraySegment` and `byte[]`
   overloads of netstandard2.0 as well as their own `Span` ones, each handing over to its `Span`
   overload (on `ISrtpContext` as default implementations, so an implementation of it has nothing to
   add), and a library built against the netstandard2.0 SharpSRTP runs on any of them. What is left
-  is the other way round: the `Span` members of `ISrtpContext` exist on net8.0 and later only, so a
+  is the other way round: the `Span` members of `ISrtpContext` exist on net10.0 and later only, so a
   class implementing `ISrtpContext` built against netstandard2.0 lacks them there.
 
 A member that only some frameworks have should be added to the others too, rather than in place of

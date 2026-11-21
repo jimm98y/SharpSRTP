@@ -11,7 +11,7 @@
 		<PackageReadmeFile>README.md</PackageReadmeFile>
 		<RepositoryUrl>https://github.com/jimm98y/SharpSRTP</RepositoryUrl>
 		<RepositoryType>git</RepositoryType>
-		<PackageTags>srtp;srtcp;dtls-srtp;rtp;rtcp;dtls;server;client;netstandard20;net10</PackageTags>
+		<PackageTags>srtp;srtcp;dtls-srtp;rtp;rtcp;dtls;server;client;netstandard20;net10;net11</PackageTags>
 		<NeutralLanguage>en-US</NeutralLanguage>
 		<AssemblyVersion>1.0.0</AssemblyVersion>
 		<FileVersion>$(Version)</FileVersion>
