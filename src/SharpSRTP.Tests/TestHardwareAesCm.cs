@@ -87,7 +87,8 @@ namespace SharpSRTP.Tests
                 Buffer.BlockCopy(rtp, 0, buffer, 0, rtp.Length);
                 Assert.AreEqual(0, sender.ProtectRtp(buffer, rtp.Length, out int protectedLength), $"protect, {payload} bytes");
 
-                if (payload > 0)
+                // of a block or more: of the keys random, a payload of a byte is as it was one time in 256
+                if (payload >= 16)
                 {
                     CollectionAssert.AreNotEqual(rtp.Skip(12).ToArray(), buffer.Skip(12).Take(payload).ToArray(), $"encrypted, {payload} bytes");
                 }
@@ -197,7 +198,8 @@ namespace SharpSRTP.Tests
 
             var reference = new Org.BouncyCastle.Crypto.Macs.HMac(new Org.BouncyCastle.Crypto.Digests.Sha1Digest());
             reference.Init(new Org.BouncyCastle.Crypto.Parameters.KeyParameter(key));
-            using var hmac = System.Security.Cryptography.IncrementalHash.CreateHMAC(System.Security.Cryptography.HashAlgorithmName.SHA1, key);
+            using var hmac = new SharpSRTP.SRTP.Authentication.NetHmacSha1();
+            hmac.Init(new Org.BouncyCastle.Crypto.Parameters.KeyParameter(key));
 
             // one after another of the same, as the context uses it: of each tag reset for the next
             foreach (int size in new[] { 0, 1, 63, 64, 65, 1204, 1404 })

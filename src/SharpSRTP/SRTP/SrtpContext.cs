@@ -178,12 +178,7 @@ namespace SharpSRTP.SRTP
 
         public event EventHandler<EventArgs> OnRekeyingRequested;
 
-#if NET8_0_OR_GREATER
-        // of .NET's, of the processor's SHA-1 instructions where it has them: BouncyCastle's is of software everywhere
-        private System.Security.Cryptography.IncrementalHash HMAC;
-#else
-        private HMac HMAC;
-#endif
+        private IMac HMAC;
         private IBlockCipher _payloadCTR;
         private IBlockCipher _payloadF8;
         private IAeadBlockCipher _payloadAEAD;
@@ -329,7 +324,7 @@ namespace SharpSRTP.SRTP
             DeriveSessionKeys();
         }
 
-        /// <summary>Disposes what of the session keys holds native resources: of AES-GCM, .NET's.</summary>
+        /// <summary>Disposes what of the session keys holds native resources: of AES-GCM, AES-CM and HMAC-SHA1, .NET's.</summary>
         public virtual void Dispose()
         {
 #if NET8_0_OR_GREATER
@@ -337,22 +332,29 @@ namespace SharpSRTP.SRTP
             _payloadAesGcm = null;
             _payloadAesGcmOuter?.Dispose();
             _payloadAesGcmOuter = null;
-            DisposeOfNet();
-#endif
-        }
-
-#if NET8_0_OR_GREATER
-        // what of AES-CM and HMAC-SHA1 is of .NET's, of native handles: of the keys replaced, and of the context disposed
-        private void DisposeOfNet()
-        {
             (_payloadCTR as IDisposable)?.Dispose();
             _payloadCTR = null;
             (HeaderCTR as IDisposable)?.Dispose();
             HeaderCTR = null;
-            HMAC?.Dispose();
+            (HMAC as IDisposable)?.Dispose();
             HMAC = null;
-        }
 #endif
+        }
+
+        /// <summary>
+        /// HMAC-SHA1 of the session's key: of .NET's where there is .NET, of the processor's SHA-1 instructions where it
+        /// has them - BouncyCastle's is of software on every processor.
+        /// </summary>
+        private static IMac CreateHmacSha1(byte[] key)
+        {
+#if NET8_0_OR_GREATER
+            IMac hmac = new Authentication.NetHmacSha1();
+#else
+            IMac hmac = new HMac(new Sha1Digest());
+#endif
+            hmac.Init(new KeyParameter(key));
+            return hmac;
+        }
 
         /// <summary>
         /// An AES engine of the session's keys: of .NET's where BouncyCastle's would be of software (of no AES-NI, as of
@@ -373,7 +375,13 @@ namespace SharpSRTP.SRTP
         {
             var labelBaseValue = _contextType == SrtpContextType.RTP ? 0 : 3;
 #if NET8_0_OR_GREATER
-            DisposeOfNet();
+            // of the keys replaced, what of AES-CM and HMAC-SHA1 is of .NET's of native handles let go
+            (_payloadCTR as IDisposable)?.Dispose();
+            _payloadCTR = null;
+            (HeaderCTR as IDisposable)?.Dispose();
+            HeaderCTR = null;
+            (HMAC as IDisposable)?.Dispose();
+            HMAC = null;
 #endif
 
             switch (Cipher)
@@ -531,13 +539,7 @@ namespace SharpSRTP.SRTP
 
                 case SrtpAuth.HMAC_SHA1:
                     {
-#if NET8_0_OR_GREATER
-                        this.HMAC = System.Security.Cryptography.IncrementalHash.CreateHMAC(System.Security.Cryptography.HashAlgorithmName.SHA1, K_a);
-#else
-                        var hmac = new HMac(new Sha1Digest());
-                        hmac.Init(new KeyParameter(K_a));
-                        this.HMAC = hmac;
-#endif
+                        this.HMAC = CreateHmacSha1(K_a);
                     }
                     break;
 

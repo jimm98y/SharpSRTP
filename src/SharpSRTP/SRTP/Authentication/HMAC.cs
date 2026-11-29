@@ -19,7 +19,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE 
 // SOFTWARE.
 
-using Org.BouncyCastle.Crypto.Macs;
+using Org.BouncyCastle.Crypto;
 using System;
 #if NET8_0_OR_GREATER
 using ReadOnlyBytes = System.ReadOnlySpan<byte>;
@@ -36,16 +36,17 @@ namespace SharpSRTP.SRTP.Authentication
 
 #if NET8_0_OR_GREATER
         // What netstandard2.0 offers as well, so that a library built against it runs here too.
-        public static byte[] GenerateAuthTag(HMac hmac, System.ArraySegment<byte> payload)
+        public static byte[] GenerateAuthTag(IMac hmac, System.ArraySegment<byte> payload)
             => GenerateAuthTag(hmac, (ReadOnlyBytes)payload);
 
 #endif
         /// <summary>The tag, of an array of its own.</summary>
-        public static byte[] GenerateAuthTag(HMac hmac, ReadOnlyBytes payload)
+        public static byte[] GenerateAuthTag(IMac hmac, ReadOnlyBytes payload)
             => (byte[])GenerateAuthTagOfThread(hmac, payload).Clone();
 
-        // the tag of a buffer of the thread's own: to be used before the next call of the thread, not kept
-        internal static byte[] GenerateAuthTagOfThread(HMac hmac, ReadOnlyBytes payload)
+        // the tag of a buffer of the thread's own: to be used before the next call of the thread, not kept. Of
+        // BouncyCastle's HMac, or on .NET of NetHmacSha1, .NET's
+        internal static byte[] GenerateAuthTagOfThread(IMac hmac, ReadOnlyBytes payload)
         {
 #if NET8_0_OR_GREATER
             hmac.BlockUpdate(payload);
@@ -58,23 +59,5 @@ namespace SharpSRTP.SRTP.Authentication
 
             return output;
         }
-
-#if NET8_0_OR_GREATER
-        /// <summary>The tag, of an array of its own: of .NET's HMAC, as <see cref="GenerateAuthTagOfThread(System.Security.Cryptography.IncrementalHash, ReadOnlyBytes)"/>.</summary>
-        public static byte[] GenerateAuthTag(System.Security.Cryptography.IncrementalHash hmac, ReadOnlyBytes payload)
-            => (byte[])GenerateAuthTagOfThread(hmac, payload).Clone();
-
-        // Of .NET's HMAC, of the operating system's: of the processor's SHA-1 instructions where it has them, of twice
-        // the speed of BouncyCastle's of ARM64. Of the key's pads kept from one packet to the next, not of each.
-        internal static byte[] GenerateAuthTagOfThread(System.Security.Cryptography.IncrementalHash hmac, ReadOnlyBytes payload)
-        {
-            hmac.AppendData(payload);
-
-            byte[] output = _tag != null && _tag.Length == hmac.HashLengthInBytes ? _tag : (_tag = new byte[hmac.HashLengthInBytes]);
-            hmac.GetHashAndReset(output);
-
-            return output;
-        }
-#endif
     }
 }
