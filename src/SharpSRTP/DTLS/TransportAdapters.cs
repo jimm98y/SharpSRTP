@@ -59,8 +59,7 @@ namespace SharpSRTP.DTLS
         /// <summary>Waits up to <paramref name="waitMillis"/> for one datagram and delivers it; false on timeout.</summary>
         public bool Pump(int waitMillis)
         {
-            byte[] datagram = _reader.Read(waitMillis);
-            if (datagram == null)
+            if (!_reader.TryRead(waitMillis, out ReadOnlySpan<byte> datagram))
             {
                 return false;
             }
@@ -71,9 +70,15 @@ namespace SharpSRTP.DTLS
     }
 
     /// <summary>
-    /// Reads datagrams as arrays of their own, which SharpDTLS takes over: a server-side <see cref="UdpTransport"/>
-    /// already queues them that way, anything else is read into a buffer and copied.
+    /// Reads datagrams for SharpDTLS: a server-side <see cref="UdpTransport"/> queues them as arrays of their own, anything
+    /// else is read into a buffer of the reader's own, the same of every datagram.
     /// </summary>
+    /// <remarks>
+    /// SharpDTLS is handed a span, and copies what of it it keeps past the call - a record of an epoch to come, a
+    /// handshake message out of order, the datagram a handshake may have to answer again - so the buffer is the reader's
+    /// again as it returns. A copy of each datagram was of every packet received, of a data channel's a hundred thousand a
+    /// second.
+    /// </remarks>
     internal sealed class DatagramReader
     {
         private readonly DatagramTransport _transport;
@@ -87,18 +92,24 @@ namespace SharpSRTP.DTLS
             _buffer = _queue == null ? new byte[transport.GetReceiveLimit()] : null;
         }
 
-        /// <summary>Waits up to <paramref name="waitMillis"/> for one datagram; null on timeout.</summary>
-        public byte[] Read(int waitMillis)
+        /// <summary>
+        /// Waits up to <paramref name="waitMillis"/> for one datagram; false on timeout. <paramref name="datagram"/> is good
+        /// until the next read.
+        /// </summary>
+        public bool TryRead(int waitMillis, out ReadOnlySpan<byte> datagram)
         {
             // UdpTransport sets Socket.ReceiveTimeout from the wait, where 0 would mean "forever".
             waitMillis = Math.Max(1, waitMillis);
             if (_queue != null)
             {
-                return _queue.TryTakeFromReceiveQueue(out byte[] datagram, waitMillis) && datagram.Length > 0 ? datagram : null;
+                bool taken = _queue.TryTakeFromReceiveQueue(out byte[] queued, waitMillis) && queued.Length > 0;
+                datagram = taken ? queued : default;
+                return taken;
             }
 
             int length = _transport.Receive(_buffer, 0, _buffer.Length, waitMillis);
-            return length > 0 ? _buffer.AsSpan(0, length).ToArray() : null;
+            datagram = length > 0 ? new ReadOnlySpan<byte>(_buffer, 0, length) : default;
+            return length > 0;
         }
     }
 
@@ -135,8 +146,7 @@ namespace SharpSRTP.DTLS
         /// <summary>Waits up to <paramref name="waitMillis"/> for one datagram and delivers it; false on timeout.</summary>
         public bool Pump(int waitMillis)
         {
-            byte[] datagram = _reader.Read(waitMillis);
-            if (datagram == null)
+            if (!_reader.TryRead(waitMillis, out ReadOnlySpan<byte> datagram))
             {
                 return false;
             }

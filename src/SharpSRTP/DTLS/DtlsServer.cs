@@ -160,10 +160,10 @@ namespace SharpSRTP.DTLS
             var transport = new PeerServerTransport(datagramTransport, PeerServerTransport.EndpointOf(datagramTransport, request));
             var server = CreateServer(transport);
             var state = new HandshakeState();
-            var received = new ConcurrentQueue<byte[]>();
+            var received = new ReceivedRecords();
             server.HandshakeFinished += (_, connection) => state.Connection = connection;
             server.ConnectionClosed += (_, _) => state.Closed = true;
-            server.ApplicationDataReceived += (_, data) => received.Enqueue(data.ToArray());
+            server.ApplicationDataReceived += (_, data) => received.Add(data);
             server.AlertReceived += (_, e) => OnAlert?.Invoke(this, Conversions.ToAlert(e.Description));
 
             try
@@ -214,6 +214,7 @@ namespace SharpSRTP.DTLS
                 MaximumVersion = MaximumVersion,
                 CipherSuites = CipherSuites,
                 SupportedGroups = SupportedGroups,
+                Crypto = SecureDefaults.Crypto,
                 RequireClientCertificate = RequireClientCertificate,
                 // Accept any certificate, as the BouncyCastle server does: the caller validates the peer certificate (e.g. its fingerprint).
                 ClientCertificateValidator = (certificate, chain) => true,

@@ -58,6 +58,19 @@ namespace SharpSRTP.DTLS
             NamedGroups.X25519MlKem768, NamedGroups.X25519, NamedGroups.Secp256r1, NamedGroups.Secp384r1,
         };
 
+        /// <summary>
+        /// The cryptography of the SharpDTLS peers: on .NET, <see cref="SharpDTLS.NetTlsCrypto"/> - the records protected of
+        /// .NET's AES-GCM and ChaCha20-Poly1305, of the processor's instructions and of no allocation of each record, and
+        /// hashed of .NET's - where BouncyCastle's default protects them in software and allocates of every record. Of
+        /// .NET Framework and .NET Standard, of no AEAD of .NET's, BouncyCastle's (null). Of no state: one of all peers.
+        /// </summary>
+        public static SharpDTLS.ITlsCrypto Crypto { get; } =
+#if NETCOREAPP
+            new SharpDTLS.NetTlsCrypto();
+#else
+            null;
+#endif
+
         /// <summary>Throws unless <paramref name="version"/> is DTLS 1.2 or DTLS 1.3.</summary>
         public static ushort CheckVersion(ushort version)
         {
