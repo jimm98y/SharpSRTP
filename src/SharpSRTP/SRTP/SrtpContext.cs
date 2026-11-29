@@ -178,7 +178,7 @@ namespace SharpSRTP.SRTP
 
         public event EventHandler<EventArgs> OnRekeyingRequested;
 
-        private HMac HMAC;
+        private IMac HMAC;
         private IBlockCipher _payloadCTR;
         private IBlockCipher _payloadF8;
         private IAeadBlockCipher _payloadAEAD;
@@ -324,7 +324,7 @@ namespace SharpSRTP.SRTP
             DeriveSessionKeys();
         }
 
-        /// <summary>Disposes what of the session keys holds native resources: of AES-GCM, .NET's.</summary>
+        /// <summary>Disposes what of the session keys holds native resources: of AES-GCM, AES-CM and HMAC-SHA1, .NET's.</summary>
         public virtual void Dispose()
         {
 #if NET8_0_OR_GREATER
@@ -332,12 +332,57 @@ namespace SharpSRTP.SRTP
             _payloadAesGcm = null;
             _payloadAesGcmOuter?.Dispose();
             _payloadAesGcmOuter = null;
+            (_payloadCTR as IDisposable)?.Dispose();
+            _payloadCTR = null;
+            (HeaderCTR as IDisposable)?.Dispose();
+            HeaderCTR = null;
+            (HMAC as IDisposable)?.Dispose();
+            HMAC = null;
 #endif
+        }
+
+        /// <summary>
+        /// HMAC-SHA1 of the session's key: of .NET's where there is .NET, of the processor's SHA-1 instructions where it
+        /// has them - BouncyCastle's is of software on every processor.
+        /// </summary>
+        private static IMac CreateHmacSha1(byte[] key)
+        {
+#if NET8_0_OR_GREATER
+            IMac hmac = new Authentication.NetHmacSha1();
+#else
+            IMac hmac = new HMac(new Sha1Digest());
+#endif
+            hmac.Init(new KeyParameter(key));
+            return hmac;
+        }
+
+        /// <summary>
+        /// An AES engine of the session's keys: of .NET's where BouncyCastle's would be of software (of no AES-NI, as of
+        /// ARM64), of the processor's AES instructions either way.
+        /// </summary>
+        private static IBlockCipher CreateAesEngine()
+        {
+#if NET8_0_OR_GREATER
+            if (Encryption.NetAesEngine.Preferred)
+            {
+                return new Encryption.NetAesEngine();
+            }
+#endif
+            return AesUtilities.CreateEngine();
         }
 
         public virtual void DeriveSessionKeys(ulong index = 0)
         {
             var labelBaseValue = _contextType == SrtpContextType.RTP ? 0 : 3;
+#if NET8_0_OR_GREATER
+            // of the keys replaced, what of AES-CM and HMAC-SHA1 is of .NET's of native handles let go
+            (_payloadCTR as IDisposable)?.Dispose();
+            _payloadCTR = null;
+            (HeaderCTR as IDisposable)?.Dispose();
+            HeaderCTR = null;
+            (HMAC as IDisposable)?.Dispose();
+            HMAC = null;
+#endif
 
             switch (Cipher)
             {
@@ -351,30 +396,41 @@ namespace SharpSRTP.SRTP
                 case SrtpCiphers.DOUBLE_AEAD_AES_128_GCM_AEAD_AES_128_GCM:
                 case SrtpCiphers.DOUBLE_AEAD_AES_256_GCM_AEAD_AES_256_GCM:
                     {
-                        var aesKeys = AesUtilities.CreateEngine();
-                        this.K_e = GenerateSessionKey(aesKeys, Cipher, MasterKey, MasterSalt, N_e, labelBaseValue + 0, index, KeyDerivationRate, Iv16);
-                        this.K_a = GenerateSessionKey(aesKeys, Cipher, MasterKey, MasterSalt, N_a, labelBaseValue + 1, index, KeyDerivationRate, Iv16);
-                        this.K_s = GenerateSessionKey(aesKeys, Cipher, MasterKey, MasterSalt, N_s, labelBaseValue + 2, index, KeyDerivationRate, Iv16);
-                        this.K_he = GenerateSessionKey(aesKeys, Cipher, MasterKey, MasterSalt, N_e, 6, index, KeyDerivationRate, Iv16);
-                        this.K_hs = GenerateSessionKey(aesKeys, Cipher, MasterKey, MasterSalt, N_s, 7, index, KeyDerivationRate, Iv16);
+                        var aesKeys = CreateAesEngine();
+                        try
+                        {
+                            this.K_e = GenerateSessionKey(aesKeys, Cipher, MasterKey, MasterSalt, N_e, labelBaseValue + 0, index, KeyDerivationRate, Iv16);
+                            this.K_a = GenerateSessionKey(aesKeys, Cipher, MasterKey, MasterSalt, N_a, labelBaseValue + 1, index, KeyDerivationRate, Iv16);
+                            this.K_s = GenerateSessionKey(aesKeys, Cipher, MasterKey, MasterSalt, N_s, labelBaseValue + 2, index, KeyDerivationRate, Iv16);
+                            this.K_he = GenerateSessionKey(aesKeys, Cipher, MasterKey, MasterSalt, N_e, 6, index, KeyDerivationRate, Iv16);
+                            this.K_hs = GenerateSessionKey(aesKeys, Cipher, MasterKey, MasterSalt, N_s, 7, index, KeyDerivationRate, Iv16);
+                        }
+                        finally
+                        {
+                            (aesKeys as IDisposable)?.Dispose();
+                        }
 
                         if (Cipher >= SrtpCiphers.DOUBLE_AEAD_AES_128_GCM_AEAD_AES_128_GCM)
                         {
-                            var aesPayload = AesUtilities.CreateEngine();
+                            var aesPayload = CreateAesEngine();
                             aesPayload.Init(true, new KeyParameter(K_e, K_e.Length / 2, K_e.Length / 2));
                             this._payloadCTR = aesPayload;
 
-                            var aesHeader = AesUtilities.CreateEngine();
+                            var aesHeader = CreateAesEngine();
                             aesHeader.Init(true, new KeyParameter(K_he, K_he.Length / 2, K_he.Length / 2));
                             this.HeaderCTR = aesHeader;
                         }
                         else
                         {
-                            var aesPayload = AesUtilities.CreateEngine();
+                            // of F8, BouncyCastle's: its blocks are each of the last, so of a call of each, and of
+                            // .NET's a call of a block is of no more than BouncyCastle's speed
+                            bool f8 = Cipher == SrtpCiphers.AES_128_F8;
+
+                            var aesPayload = f8 ? AesUtilities.CreateEngine() : CreateAesEngine();
                             aesPayload.Init(true, new KeyParameter(K_e));
                             this._payloadCTR = aesPayload;
 
-                            var aesHeader = AesUtilities.CreateEngine();
+                            var aesHeader = f8 ? AesUtilities.CreateEngine() : CreateAesEngine();
                             aesHeader.Init(true, new KeyParameter(K_he));
                             this.HeaderCTR = aesHeader;
                         }
@@ -483,9 +539,7 @@ namespace SharpSRTP.SRTP
 
                 case SrtpAuth.HMAC_SHA1:
                     {
-                        var hmac = new HMac(new Sha1Digest());
-                        hmac.Init(new KeyParameter(K_a));
-                        this.HMAC = hmac;
+                        this.HMAC = CreateHmacSha1(K_a);
                     }
                     break;
 
