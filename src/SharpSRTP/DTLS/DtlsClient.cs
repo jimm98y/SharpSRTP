@@ -128,11 +128,11 @@ namespace SharpSRTP.DTLS
                     ClientCredentials = Credentials,
                 };
 
-                var received = new ConcurrentQueue<byte[]>();
+                var received = new ReceivedRecords();
                 var state = new HandshakeState();
                 client.HandshakeFinished += (_, _) => state.Finished = true;
                 client.Failed += (_, ex) => state.Error ??= ex;
-                client.ApplicationDataReceived += (_, data) => received.Enqueue(data.ToArray());
+                client.ApplicationDataReceived += (_, data) => received.Add(data);
                 client.AlertReceived += (_, alert) => OnAlert?.Invoke(this, Conversions.ToAlert(alert));
                 ConfigureClient(client);
 
