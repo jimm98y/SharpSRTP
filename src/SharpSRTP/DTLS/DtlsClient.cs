@@ -122,6 +122,7 @@ namespace SharpSRTP.DTLS
                     MaximumVersion = MaximumVersion,
                     CipherSuites = CipherSuites,
                     SupportedGroups = SupportedGroups,
+                    Crypto = SecureDefaults.Crypto,
                     // Accept any certificate, as the BouncyCastle client does: the caller validates PeerCertificate (e.g. its fingerprint).
                     ServerCertificateValidator = (certificate, chain) => true,
                     ClientCredentials = Credentials,
