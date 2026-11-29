@@ -58,5 +58,23 @@ namespace SharpSRTP.SRTP.Authentication
 
             return output;
         }
+
+#if NET8_0_OR_GREATER
+        /// <summary>The tag, of an array of its own: of .NET's HMAC, as <see cref="GenerateAuthTagOfThread(System.Security.Cryptography.IncrementalHash, ReadOnlyBytes)"/>.</summary>
+        public static byte[] GenerateAuthTag(System.Security.Cryptography.IncrementalHash hmac, ReadOnlyBytes payload)
+            => (byte[])GenerateAuthTagOfThread(hmac, payload).Clone();
+
+        // Of .NET's HMAC, of the operating system's: of the processor's SHA-1 instructions where it has them, of twice
+        // the speed of BouncyCastle's of ARM64. Of the key's pads kept from one packet to the next, not of each.
+        internal static byte[] GenerateAuthTagOfThread(System.Security.Cryptography.IncrementalHash hmac, ReadOnlyBytes payload)
+        {
+            hmac.AppendData(payload);
+
+            byte[] output = _tag != null && _tag.Length == hmac.HashLengthInBytes ? _tag : (_tag = new byte[hmac.HashLengthInBytes]);
+            hmac.GetHashAndReset(output);
+
+            return output;
+        }
+#endif
     }
 }
