@@ -24,7 +24,10 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Security.Cryptography.X509Certificates;
+using System.Threading;
+using System.Threading.Tasks;
 using TransportCertificate = SharpDTLS.TransportCertificate;
 using DtlsVersion = SharpDTLS.DtlsVersion;
 
@@ -109,39 +112,12 @@ namespace SharpSRTP.DTLS
 
             lock (_syncRoot)
             {
-                // SharpDTLS needs the certificate before the ClientHello, while BouncyCastle creates it on CertificateRequest.
-                if (Credentials == null && AutogenerateCertificate)
-                {
-                    AutogenerateClientCertificate(false);
-                }
-
-                var transport = new ClientTransportAdapter(datagramTransport);
-                var client = new SharpDTLS.DtlsClient(transport)
-                {
-                    MinimumVersion = MinimumVersion,
-                    MaximumVersion = MaximumVersion,
-                    CipherSuites = CipherSuites,
-                    SupportedGroups = SupportedGroups,
-                    Crypto = SecureDefaults.Crypto,
-                    // Accept any certificate, as the BouncyCastle client does: the caller validates PeerCertificate (e.g. its fingerprint).
-                    ServerCertificateValidator = (certificate, chain) => true,
-                    ClientCredentials = Credentials,
-                };
-
-                var received = new ReceivedRecords();
-                var state = new HandshakeState();
-                client.HandshakeFinished += (_, _) => state.Finished = true;
-                client.Failed += (_, ex) => state.Error ??= ex;
-                client.ApplicationDataReceived += (_, data) => received.Add(data);
-                client.AlertReceived += (_, alert) => OnAlert?.Invoke(this, Conversions.ToAlert(alert));
-                ConfigureClient(client);
-
+                Handshake handshake = null;
                 try
                 {
-                    client.BeginHandshake();
-
+                    handshake = Begin(datagramTransport);
                     var stopwatch = Stopwatch.StartNew();
-                    while (!state.Finished && state.Error == null)
+                    while (!handshake.State.Finished && handshake.State.Error == null)
                     {
                         int remaining = TimeoutMilliseconds - (int)stopwatch.ElapsedMilliseconds;
                         if (remaining <= 0)
@@ -149,35 +125,125 @@ namespace SharpSRTP.DTLS
                             throw new TimeoutException("DTLS handshake timed out.");
                         }
 
-                        transport.Pump(Math.Min(remaining, PumpIntervalMilliseconds));
+                        handshake.Transport.Pump(Math.Min(remaining, PumpIntervalMilliseconds));
                     }
-
-                    if (state.Error != null)
-                    {
-                        throw state.Error;
-                    }
-
-                    var connection = client.Connection;
-                    if (ForceUseExtendedMasterSecret && !connection.IsExtendedMasterSecret)
-                    {
-                        throw new InvalidOperationException("The server did not negotiate the extended master secret.");
-                    }
-
-                    var securityParameters = new SharpDtlsSecurityParameters(connection);
-                    PeerCertificate = securityParameters.PeerCertificate;
-                    OnHandshakeCompleted?.Invoke(this, new DtlsHandshakeCompletedEventArgs(securityParameters));
-                    OnHandshakeFinished(securityParameters, datagramTransport);
 
                     handshakeError = null;
-                    return new SharpDtlsTransport(connection, datagramTransport, transport.Pump, received);
+                    return Complete(handshake, datagramTransport);
                 }
                 catch (Exception ex)
                 {
-                    client.Close();
+                    handshake?.Client.Close();
                     handshakeError = ex.Message;
                     return null;
                 }
             }
+        }
+
+        /// <summary>
+        /// As <see cref="DoHandshake"/>, of no thread waiting on it of a transport of <see cref="IDatagramArrival"/>: what has
+        /// come read as it comes, and the datagrams awaited, not waited for - of a thread of each handshake, a server of 1000
+        /// WebRTC connections made 2000 of them. Of a transport of none, <see cref="DoHandshake"/> of a thread of the pool.
+        /// </summary>
+        /// <returns>The transport of the connection; the handshake's failure thrown, of its message as DoHandshake's.</returns>
+        public virtual async Task<IDtlsTransport> DoHandshakeAsync(DatagramTransport datagramTransport, IDtlsRequest request = null, CancellationToken cancellationToken = default)
+        {
+            if (datagramTransport == null)
+            {
+                throw new ArgumentNullException(nameof(datagramTransport));
+            }
+
+            if (datagramTransport is not IDatagramArrival arrival)
+            {
+                return await Task.Run(() => DoHandshake(out string error, datagramTransport, request) ?? throw new IOException(error), cancellationToken).ConfigureAwait(false);
+            }
+
+            Handshake handshake;
+            lock (_syncRoot)
+            {
+                handshake = Begin(datagramTransport);
+            }
+
+            try
+            {
+                var state = handshake.State;
+                await AsyncHandshake.RunAsync(handshake.Transport.Pump, arrival, () => state.Finished || state.Error != null, TimeoutMilliseconds, cancellationToken).ConfigureAwait(false);
+                return Complete(handshake, datagramTransport);
+            }
+            catch
+            {
+                handshake.Client.Close();
+                throw;
+            }
+        }
+
+        // the SharpDTLS client made and its ClientHello sent; of _syncRoot held
+        private Handshake Begin(DatagramTransport datagramTransport)
+        {
+            // SharpDTLS needs the certificate before the ClientHello, while BouncyCastle creates it on CertificateRequest.
+            if (Credentials == null && AutogenerateCertificate)
+            {
+                AutogenerateClientCertificate(false);
+            }
+
+            var transport = new ClientTransportAdapter(datagramTransport);
+            var client = new SharpDTLS.DtlsClient(transport)
+            {
+                MinimumVersion = MinimumVersion,
+                MaximumVersion = MaximumVersion,
+                CipherSuites = CipherSuites,
+                SupportedGroups = SupportedGroups,
+                Crypto = SecureDefaults.Crypto,
+                // Accept any certificate, as the BouncyCastle client does: the caller validates PeerCertificate (e.g. its fingerprint).
+                ServerCertificateValidator = (certificate, chain) => true,
+                ClientCredentials = Credentials,
+            };
+
+            var handshake = new Handshake { Client = client, Transport = transport, Received = new ReceivedRecords(), State = new HandshakeState() };
+            client.HandshakeFinished += (_, _) => handshake.State.Finished = true;
+            client.Failed += (_, ex) => handshake.State.Error ??= ex;
+            client.ApplicationDataReceived += (_, data) => handshake.Received.Add(data);
+            client.AlertReceived += (_, alert) => OnAlert?.Invoke(this, Conversions.ToAlert(alert));
+            ConfigureClient(client);
+            try
+            {
+                client.BeginHandshake();
+            }
+            catch
+            {
+                client.Close();
+                throw;
+            }
+            return handshake;
+        }
+
+        // of the handshake over: its failure thrown, or its transport
+        private IDtlsTransport Complete(Handshake handshake, DatagramTransport datagramTransport)
+        {
+            if (handshake.State.Error != null)
+            {
+                throw handshake.State.Error;
+            }
+
+            var connection = handshake.Client.Connection;
+            if (ForceUseExtendedMasterSecret && !connection.IsExtendedMasterSecret)
+            {
+                throw new InvalidOperationException("The server did not negotiate the extended master secret.");
+            }
+
+            var securityParameters = new SharpDtlsSecurityParameters(connection);
+            PeerCertificate = securityParameters.PeerCertificate;
+            OnHandshakeCompleted?.Invoke(this, new DtlsHandshakeCompletedEventArgs(securityParameters));
+            OnHandshakeFinished(securityParameters, datagramTransport);
+            return new SharpDtlsTransport(connection, datagramTransport, handshake.Transport.Pump, handshake.Received);
+        }
+
+        private sealed class Handshake
+        {
+            public SharpDTLS.DtlsClient Client;
+            public ClientTransportAdapter Transport;
+            public ReceivedRecords Received;
+            public HandshakeState State;
         }
 
         private sealed class HandshakeState

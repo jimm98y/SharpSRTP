@@ -19,3 +19,7 @@
 *REMOVED*static SharpSRTP.SRTP.Encryption.AEAD.Encrypt(Org.BouncyCastle.Crypto.Modes.IAeadBlockCipher engine, bool encrypt, System.ArraySegment<byte> input, System.ArraySegment<byte> output, byte[] iv, byte[] K_e, int N_tag, System.ArraySegment<byte> associatedData) -> void
 *REMOVED*static SharpSRTP.SRTP.Encryption.CTR.Encrypt(Org.BouncyCastle.Crypto.IBlockCipher engine, System.ReadOnlySpan<byte> input, System.Span<byte> output, byte[] iv) -> void
 *REMOVED*static SharpSRTP.SRTP.Encryption.F8.GenerateRtpMessageKeyIV(Org.BouncyCastle.Crypto.IBlockCipher engine, byte[] k_e, byte[] k_s, System.ReadOnlySpan<byte> rtpPacket, uint ROC, byte[] iv) -> void
+SharpSRTP.DTLS.IDatagramArrival
+SharpSRTP.DTLS.IDatagramArrival.WaitForDatagramAsync(int waitMillis) -> System.Threading.Tasks.Task<bool>
+virtual SharpSRTP.DTLS.DtlsClient.DoHandshakeAsync(Org.BouncyCastle.Tls.DatagramTransport datagramTransport, SharpSRTP.DTLS.IDtlsRequest request = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<SharpSRTP.DTLS.IDtlsTransport>
+virtual SharpSRTP.DTLS.DtlsServer.DoHandshakeAsync(Org.BouncyCastle.Tls.DatagramTransport datagramTransport, SharpSRTP.DTLS.IDtlsRequest request = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<SharpSRTP.DTLS.IDtlsTransport>

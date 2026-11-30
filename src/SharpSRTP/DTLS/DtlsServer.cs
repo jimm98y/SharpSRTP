@@ -24,7 +24,10 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Net;
+using System.Threading;
+using System.Threading.Tasks;
 using TransportCertificate = SharpDTLS.TransportCertificate;
 using DtlsVersion = SharpDTLS.DtlsVersion;
 using IServerTransport = SharpDTLS.UDP.IServerTransport;
@@ -157,19 +160,11 @@ namespace SharpSRTP.DTLS
                 throw new ArgumentNullException(nameof(datagramTransport));
             }
 
-            var transport = new PeerServerTransport(datagramTransport, PeerServerTransport.EndpointOf(datagramTransport, request));
-            var server = CreateServer(transport);
-            var state = new HandshakeState();
-            var received = new ReceivedRecords();
-            server.HandshakeFinished += (_, connection) => state.Connection = connection;
-            server.ConnectionClosed += (_, _) => state.Closed = true;
-            server.ApplicationDataReceived += (_, data) => received.Add(data);
-            server.AlertReceived += (_, e) => OnAlert?.Invoke(this, Conversions.ToAlert(e.Description));
-
+            var handshake = Begin(datagramTransport, request);
             try
             {
                 var stopwatch = Stopwatch.StartNew();
-                while (state.Connection == null && !state.Closed)
+                while (handshake.State.Connection == null && !handshake.State.Closed)
                 {
                     int remaining = TimeoutMilliseconds - (int)stopwatch.ElapsedMilliseconds;
                     if (remaining <= 0)
@@ -177,33 +172,90 @@ namespace SharpSRTP.DTLS
                         throw new TimeoutException("DTLS handshake timed out.");
                     }
 
-                    transport.Pump(Math.Min(remaining, PumpIntervalMilliseconds));
+                    handshake.Transport.Pump(Math.Min(remaining, PumpIntervalMilliseconds));
                 }
-
-                var connection = state.Connection;
-                if (connection == null)
-                {
-                    throw new InvalidOperationException("The DTLS handshake failed.");
-                }
-
-                if (ForceUseExtendedMasterSecret && !connection.IsExtendedMasterSecret)
-                {
-                    throw new InvalidOperationException("The client did not negotiate the extended master secret.");
-                }
-
-                var securityParameters = new SharpDtlsSecurityParameters(connection);
-                OnHandshakeCompleted?.Invoke(this, new DtlsHandshakeCompletedEventArgs(securityParameters));
-                OnHandshakeFinished(securityParameters, datagramTransport);
 
                 handshakeError = null;
-                return new SharpDtlsTransport(connection, datagramTransport, transport.Pump, received);
+                return Complete(handshake, datagramTransport);
             }
             catch (Exception ex)
             {
-                server.Close(transport.Endpoint);
+                handshake.Server.Close(handshake.Transport.Endpoint);
                 handshakeError = ex.Message;
                 return null;
             }
+        }
+
+        /// <summary>
+        /// As <see cref="DoHandshake"/>, of no thread waiting on it of a transport of <see cref="IDatagramArrival"/>: what has
+        /// come read as it comes, and the datagrams awaited, not waited for - of a thread of each handshake, a server of 1000
+        /// WebRTC connections made 2000 of them. Of a transport of none, <see cref="DoHandshake"/> of a thread of the pool.
+        /// </summary>
+        /// <returns>The transport of the connection; the handshake's failure thrown, of its message as DoHandshake's.</returns>
+        public virtual async Task<IDtlsTransport> DoHandshakeAsync(DatagramTransport datagramTransport, IDtlsRequest request = null, CancellationToken cancellationToken = default)
+        {
+            if (datagramTransport == null)
+            {
+                throw new ArgumentNullException(nameof(datagramTransport));
+            }
+
+            if (datagramTransport is not IDatagramArrival arrival)
+            {
+                return await Task.Run(() => DoHandshake(out string error, datagramTransport, request) ?? throw new IOException(error), cancellationToken).ConfigureAwait(false);
+            }
+
+            var handshake = Begin(datagramTransport, request);
+            try
+            {
+                var state = handshake.State;
+                await AsyncHandshake.RunAsync(handshake.Transport.Pump, arrival, () => state.Connection != null || state.Closed, TimeoutMilliseconds, cancellationToken).ConfigureAwait(false);
+                return Complete(handshake, datagramTransport);
+            }
+            catch
+            {
+                handshake.Server.Close(handshake.Transport.Endpoint);
+                throw;
+            }
+        }
+
+        // the SharpDTLS server of this handshake made, waiting on the ClientHello
+        private Handshake Begin(DatagramTransport datagramTransport, IDtlsRequest request)
+        {
+            var transport = new PeerServerTransport(datagramTransport, PeerServerTransport.EndpointOf(datagramTransport, request));
+            var handshake = new Handshake { Transport = transport, Server = CreateServer(transport), Received = new ReceivedRecords(), State = new HandshakeState() };
+            handshake.Server.HandshakeFinished += (_, connection) => handshake.State.Connection = connection;
+            handshake.Server.ConnectionClosed += (_, _) => handshake.State.Closed = true;
+            handshake.Server.ApplicationDataReceived += (_, data) => handshake.Received.Add(data);
+            handshake.Server.AlertReceived += (_, e) => OnAlert?.Invoke(this, Conversions.ToAlert(e.Description));
+            return handshake;
+        }
+
+        // of the handshake over: its failure thrown, or its transport
+        private IDtlsTransport Complete(Handshake handshake, DatagramTransport datagramTransport)
+        {
+            var connection = handshake.State.Connection;
+            if (connection == null)
+            {
+                throw new InvalidOperationException("The DTLS handshake failed.");
+            }
+
+            if (ForceUseExtendedMasterSecret && !connection.IsExtendedMasterSecret)
+            {
+                throw new InvalidOperationException("The client did not negotiate the extended master secret.");
+            }
+
+            var securityParameters = new SharpDtlsSecurityParameters(connection);
+            OnHandshakeCompleted?.Invoke(this, new DtlsHandshakeCompletedEventArgs(securityParameters));
+            OnHandshakeFinished(securityParameters, datagramTransport);
+            return new SharpDtlsTransport(connection, datagramTransport, handshake.Transport.Pump, handshake.Received);
+        }
+
+        private sealed class Handshake
+        {
+            public PeerServerTransport Transport;
+            public SharpDTLS.DtlsServer Server;
+            public ReceivedRecords Received;
+            public HandshakeState State;
         }
 
         private SharpDTLS.DtlsServer CreateServer(IServerTransport transport)
