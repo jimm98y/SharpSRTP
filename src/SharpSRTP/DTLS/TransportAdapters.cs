@@ -94,20 +94,25 @@ namespace SharpSRTP.DTLS
 
         /// <summary>
         /// Waits up to <paramref name="waitMillis"/> for one datagram; false on timeout. <paramref name="datagram"/> is good
-        /// until the next read.
+        /// until the next read. Of a wait of 0, of a transport other than <see cref="UdpTransport"/>, what has come already
+        /// alone: its Receive is called of a wait of 0.
         /// </summary>
         public bool TryRead(int waitMillis, out ReadOnlySpan<byte> datagram)
         {
-            // UdpTransport sets Socket.ReceiveTimeout from the wait, where 0 would mean "forever".
-            waitMillis = Math.Max(1, waitMillis);
             if (_queue != null)
             {
-                bool taken = _queue.TryTakeFromReceiveQueue(out byte[] queued, waitMillis) && queued.Length > 0;
+                bool taken = _queue.TryTakeFromReceiveQueue(out byte[] queued, Math.Max(1, waitMillis)) && queued.Length > 0;
                 datagram = taken ? queued : default;
                 return taken;
             }
 
-            int length = _transport.Receive(_buffer, 0, _buffer.Length, waitMillis);
+            // UdpTransport sets Socket.ReceiveTimeout from the wait, where 0 would mean "forever".
+            if (_transport is UdpTransport)
+            {
+                waitMillis = Math.Max(1, waitMillis);
+            }
+
+            int length = _transport.Receive(_buffer, 0, _buffer.Length, Math.Max(0, waitMillis));
             datagram = length > 0 ? new ReadOnlySpan<byte>(_buffer, 0, length) : default;
             return length > 0;
         }

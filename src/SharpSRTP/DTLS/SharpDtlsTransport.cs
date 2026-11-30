@@ -54,8 +54,30 @@ namespace SharpSRTP.DTLS
 
         public int GetSendLimit() => Math.Min(_connection.MaxApplicationDataSize, _transport.GetSendLimit() - MaxRecordOverhead);
 
+        /// <remarks>
+        /// Of a <paramref name="waitMillis"/> of 0 or less, no wait: of the datagrams the transport has already, as many read
+        /// as it takes for a record, and -1 of none - for a caller that reads as datagrams come, on the thread they come of,
+        /// not of a thread waiting on each connection. The transport's Receive is then called of a wait of 0, and is to
+        /// return at once of nothing come.
+        /// </remarks>
         public int Receive(byte[] buf, int off, int len, int waitMillis)
         {
+            if (waitMillis <= 0)
+            {
+                while (true)
+                {
+                    if (_received.TryTake(buf, off, len, out int taken))
+                    {
+                        return taken;
+                    }
+
+                    if (_connection.IsClosed || !_pump(0))
+                    {
+                        return -1;
+                    }
+                }
+            }
+
             var elapsed = Stopwatch.StartNew();
             while (true)
             {
