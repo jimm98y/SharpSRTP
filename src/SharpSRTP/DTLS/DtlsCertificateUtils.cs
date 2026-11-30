@@ -117,6 +117,40 @@ namespace SharpSRTP.DTLS
             string signatureAlgorithm = "SHA256WITHECDSA",
             int serialNumberLength = 20)
         {
+#if NETCOREAPP
+            // Of .NET's ECDSA, of the platform's: the key made and the certificate signed of it, and the key given with the
+            // certificate as it is, which NetTlsCrypto signs each handshake with - of BouncyCastle's, all of software, a
+            // fifth of the CPU of a WebRTC connection set up was of its certificate, a tenth of its signature. Of no
+            // CopyWithPrivateKey, which of Windows exports the key and imports it again, more than the rest together. Of a
+            // curve or a signature .NET has no name for, BouncyCastle's below.
+            var netCurve = curve switch
+            {
+                "secp256r1" or "prime256v1" or "P-256" => System.Security.Cryptography.ECCurve.NamedCurves.nistP256,
+                "secp384r1" or "P-384" => System.Security.Cryptography.ECCurve.NamedCurves.nistP384,
+                "secp521r1" or "P-521" => System.Security.Cryptography.ECCurve.NamedCurves.nistP521,
+                _ => default(System.Security.Cryptography.ECCurve?),
+            };
+            var netHash = signatureAlgorithm.ToUpperInvariant() switch
+            {
+                "SHA256WITHECDSA" => System.Security.Cryptography.HashAlgorithmName.SHA256,
+                "SHA384WITHECDSA" => System.Security.Cryptography.HashAlgorithmName.SHA384,
+                "SHA512WITHECDSA" => System.Security.Cryptography.HashAlgorithmName.SHA512,
+                _ => default(System.Security.Cryptography.HashAlgorithmName?),
+            };
+            if (netCurve != null && netHash != null)
+            {
+                // the certificate's for as long as it is: not disposed here
+                var key = System.Security.Cryptography.ECDsa.Create(netCurve.Value);
+                var request = new CertificateRequest(new X500DistinguishedName("CN=" + name), key, netHash.Value);
+                byte[] serialNumber = new byte[serialNumberLength];
+                System.Security.Cryptography.RandomNumberGenerator.Fill(serialNumber);
+                // positive, and of no leading zero byte taken off: of the length asked
+                serialNumber[0] = 1;
+                var certificate = request.Create(request.SubjectName, X509SignatureGenerator.CreateForECDsa(key),
+                    new DateTimeOffset(DateTime.SpecifyKind(notBefore, DateTimeKind.Utc)), new DateTimeOffset(DateTime.SpecifyKind(notAfter, DateTimeKind.Utc)), serialNumber);
+                return new TransportCertificate(certificate, key);
+            }
+#endif
             var randomGenerator = new CryptoApiRandomGenerator();
             var random = new SecureRandom(randomGenerator);
 
