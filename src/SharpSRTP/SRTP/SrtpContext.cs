@@ -342,12 +342,18 @@ namespace SharpSRTP.SRTP
         }
 
         /// <summary>
-        /// HMAC-SHA1 of the session's key, of .NET's: of the processor's SHA-1 instructions where it has them -
-        /// BouncyCastle's is of software on every processor.
+        /// HMAC-SHA1 of the session's key: of .NET's, of the processor's SHA-1 instructions where it has them -
+        /// BouncyCastle's is of software on every processor. Of .NET Framework and .NET Standard, BouncyCastle's: .NET
+        /// Framework's HMAC costs some 1.5 us more of each tag whatever its length, and of a packet of 256 bytes SRTP was a
+        /// fifth slower of it, and allocated of each tag.
         /// </summary>
         private static IMac CreateHmacSha1(byte[] key)
         {
+#if NET8_0_OR_GREATER
             IMac hmac = new Authentication.NetHmacSha1();
+#else
+            IMac hmac = new HMac(new Sha1Digest());
+#endif
             hmac.Init(new KeyParameter(key));
             return hmac;
         }
