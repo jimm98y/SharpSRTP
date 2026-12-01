@@ -100,7 +100,6 @@ namespace SharpSRTP.SRTP.Encryption
 #endif
         public static void Encrypt(IBlockCipher engine, ReadOnlySpan<byte> input, Span<byte> output, Bytes iv)
         {
-#if NET8_0_OR_GREATER
             // the same keystream, of the counter blocks all written first and encrypted of one call: of .NET's AES a call
             // of each block paid the call 75 times of a packet of 1200 bytes, of the encryption itself the least of it
             if (engine is NetAesEngine aes)
@@ -109,7 +108,6 @@ namespace SharpSRTP.SRTP.Encryption
                 return;
             }
 
-#endif
             var payloadSize = input.Length;
             // of a block more, for the last of it, whole
             var cipher = ArrayPool<byte>.Shared.Rent(payloadSize + BLOCK_SIZE);

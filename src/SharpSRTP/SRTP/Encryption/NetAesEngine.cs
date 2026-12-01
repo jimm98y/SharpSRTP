@@ -19,7 +19,6 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-#if NET8_0_OR_GREATER
 using Org.BouncyCastle.Crypto;
 using Org.BouncyCastle.Crypto.Parameters;
 using System;
@@ -64,9 +63,14 @@ namespace SharpSRTP.SRTP.Encryption
 
         /// <summary>
         /// Whether this is to be used of AES in place of BouncyCastle's: of a processor of no AES-NI, BouncyCastle's
-        /// is of software.
+        /// is of software - and of .NET Framework and .NET Standard always, as BouncyCastle's builds of them are of
+        /// software on every processor.
         /// </summary>
+#if NET8_0_OR_GREATER
         public static bool Preferred => !System.Runtime.Intrinsics.X86.Aes.IsSupported;
+#else
+        public static bool Preferred => true;
+#endif
 
         public string AlgorithmName => "AES";
 
@@ -159,4 +163,3 @@ namespace SharpSRTP.SRTP.Encryption
         }
     }
 }
-#endif

@@ -332,26 +332,22 @@ namespace SharpSRTP.SRTP
             _payloadAesGcm = null;
             _payloadAesGcmOuter?.Dispose();
             _payloadAesGcmOuter = null;
+#endif
             (_payloadCTR as IDisposable)?.Dispose();
             _payloadCTR = null;
             (HeaderCTR as IDisposable)?.Dispose();
             HeaderCTR = null;
             (HMAC as IDisposable)?.Dispose();
             HMAC = null;
-#endif
         }
 
         /// <summary>
-        /// HMAC-SHA1 of the session's key: of .NET's where there is .NET, of the processor's SHA-1 instructions where it
-        /// has them - BouncyCastle's is of software on every processor.
+        /// HMAC-SHA1 of the session's key, of .NET's: of the processor's SHA-1 instructions where it has them -
+        /// BouncyCastle's is of software on every processor.
         /// </summary>
         private static IMac CreateHmacSha1(byte[] key)
         {
-#if NET8_0_OR_GREATER
             IMac hmac = new Authentication.NetHmacSha1();
-#else
-            IMac hmac = new HMac(new Sha1Digest());
-#endif
             hmac.Init(new KeyParameter(key));
             return hmac;
         }
@@ -362,19 +358,16 @@ namespace SharpSRTP.SRTP
         /// </summary>
         private static IBlockCipher CreateAesEngine()
         {
-#if NET8_0_OR_GREATER
             if (Encryption.NetAesEngine.Preferred)
             {
                 return new Encryption.NetAesEngine();
             }
-#endif
             return AesUtilities.CreateEngine();
         }
 
         public virtual void DeriveSessionKeys(ulong index = 0)
         {
             var labelBaseValue = _contextType == SrtpContextType.RTP ? 0 : 3;
-#if NET8_0_OR_GREATER
             // of the keys replaced, what of AES-CM and HMAC-SHA1 is of .NET's of native handles let go
             (_payloadCTR as IDisposable)?.Dispose();
             _payloadCTR = null;
@@ -382,7 +375,6 @@ namespace SharpSRTP.SRTP
             HeaderCTR = null;
             (HMAC as IDisposable)?.Dispose();
             HMAC = null;
-#endif
 
             switch (Cipher)
             {
