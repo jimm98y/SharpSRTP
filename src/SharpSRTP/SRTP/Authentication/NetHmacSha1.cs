@@ -19,7 +19,6 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-#if NET8_0_OR_GREATER
 using Org.BouncyCastle.Crypto;
 using Org.BouncyCastle.Crypto.Parameters;
 using System;
@@ -37,6 +36,10 @@ namespace SharpSRTP.SRTP.Authentication
     /// ARM64. Of the key's pads kept from one packet to the next, not made again of each.
     /// </para>
     /// <para>
+    /// Of every target. Of .NET Framework and .NET Standard, of <see cref="IncrementalHash"/>'s arrays, of no spans: a
+    /// tag of 20 bytes allocated of each packet.
+    /// </para>
+    /// <para>
     /// Not thread safe, as BouncyCastle's MACs are not: of one thread at a time, as the context it is of.
     /// </para>
     /// </remarks>
@@ -45,6 +48,10 @@ namespace SharpSRTP.SRTP.Authentication
         public const int MAC_SIZE = 20;
 
         private IncrementalHash _hmac;
+
+        // of a byte added alone, and of a tag let go of a reset: of no allocation of each
+        private readonly byte[] _one = new byte[1];
+        private readonly byte[] _discarded = new byte[MAC_SIZE];
 
         public string AlgorithmName => "HMAC/SHA-1";
 
@@ -63,24 +70,29 @@ namespace SharpSRTP.SRTP.Authentication
 
         public void Update(byte input)
         {
-            ReadOnlySpan<byte> one = stackalloc byte[] { input };
-            Keyed().AppendData(one);
+            _one[0] = input;
+            Keyed().AppendData(_one, 0, 1);
         }
 
         public void BlockUpdate(byte[] input, int inOff, int inLen) => Keyed().AppendData(input, inOff, inLen);
 
+        // of no reset of its own: what has been added let go of, as of a tag taken
+        public void Reset() => DoFinal(_discarded, 0);
+
+#if NET8_0_OR_GREATER
         public void BlockUpdate(ReadOnlySpan<byte> input) => Keyed().AppendData(input);
 
         public int DoFinal(byte[] output, int outOff) => DoFinal(output.AsSpan(outOff, MAC_SIZE));
 
         public int DoFinal(Span<byte> output) => Keyed().GetHashAndReset(output);
-
-        public void Reset()
+#else
+        // of IncrementalHash of arrays alone
+        public int DoFinal(byte[] output, int outOff)
         {
-            // of no reset of its own: what has been added let go of, as of a tag taken
-            Span<byte> discarded = stackalloc byte[MAC_SIZE];
-            Keyed().GetHashAndReset(discarded);
+            Buffer.BlockCopy(Keyed().GetHashAndReset(), 0, output, outOff, MAC_SIZE);
+            return MAC_SIZE;
         }
+#endif
 
         private IncrementalHash Keyed() => _hmac ?? throw new InvalidOperationException("Not initialized: no key.");
 
@@ -91,4 +103,3 @@ namespace SharpSRTP.SRTP.Authentication
         }
     }
 }
-#endif

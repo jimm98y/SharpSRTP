@@ -117,7 +117,7 @@ namespace SharpSRTP.Tests
             Assert.AreNotEqual(0, receiver.UnprotectRtp(buffer, protectedLength, out _), "a tampered packet should fail authentication");
         }
 
-#if NET8_0_OR_GREATER
+        // of every target: .NET's AES and HMAC-SHA1 are SRTP's of .NET Framework and .NET Standard too
         [DataRow(16)]
         [DataRow(24)]
         [DataRow(32)]
@@ -207,11 +207,22 @@ namespace SharpSRTP.Tests
                 byte[] payload = new byte[size];
                 random.NextBytes(payload);
 
-                byte[] expected = SharpSRTP.SRTP.Authentication.HMAC.GenerateAuthTag(reference, payload.AsSpan());
-                byte[] actual = SharpSRTP.SRTP.Authentication.HMAC.GenerateAuthTag(hmac, payload.AsSpan());
+                byte[] expected = new byte[20];
+                reference.BlockUpdate(payload, 0, size);
+                reference.DoFinal(expected, 0);
+                byte[] actual = new byte[20];
+                hmac.BlockUpdate(payload, 0, size);
+                hmac.DoFinal(actual, 0);
                 CollectionAssert.AreEqual(expected, actual, $"{size} bytes");
             }
+
+            // a reset lets go of what was added
+            hmac.BlockUpdate(new byte[] { 1, 2, 3 }, 0, 3);
+            hmac.Reset();
+            byte[] empty = new byte[20], emptyExpected = new byte[20];
+            hmac.DoFinal(empty, 0);
+            reference.DoFinal(emptyExpected, 0);
+            CollectionAssert.AreEqual(emptyExpected, empty, "after a reset");
         }
-#endif
     }
 }

@@ -117,7 +117,8 @@ namespace SharpSRTP.DTLS
             string signatureAlgorithm = "SHA256WITHECDSA",
             int serialNumberLength = 20)
         {
-#if NETCOREAPP
+#if !NETSTANDARD2_0
+            // (of .NET Standard 2.0, no CertificateRequest)
             // Of .NET's ECDSA, of the platform's: the key made and the certificate signed of it, and the key given with the
             // certificate as it is, which NetTlsCrypto signs each handshake with - of BouncyCastle's, all of software, a
             // fifth of the CPU of a WebRTC connection set up was of its certificate, a tenth of its signature. Of no
@@ -143,7 +144,8 @@ namespace SharpSRTP.DTLS
                 var key = System.Security.Cryptography.ECDsa.Create(netCurve.Value);
                 var request = new CertificateRequest(new X500DistinguishedName("CN=" + name), key, netHash.Value);
                 byte[] serialNumber = new byte[serialNumberLength];
-                System.Security.Cryptography.RandomNumberGenerator.Fill(serialNumber);
+                using (var rng = System.Security.Cryptography.RandomNumberGenerator.Create())
+                    rng.GetBytes(serialNumber);
                 // positive, and of no leading zero byte taken off: of the length asked
                 serialNumber[0] = 1;
                 var certificate = request.Create(request.SubjectName, X509SignatureGenerator.CreateForECDsa(key),

@@ -59,17 +59,12 @@ namespace SharpSRTP.DTLS
         };
 
         /// <summary>
-        /// The cryptography of the SharpDTLS peers: on .NET, <see cref="SharpDTLS.NetTlsCrypto"/> - the records protected of
-        /// .NET's AES-GCM and ChaCha20-Poly1305, of the processor's instructions and of no allocation of each record, and
-        /// hashed of .NET's - where BouncyCastle's default protects them in software and allocates of every record. Of
-        /// .NET Framework and .NET Standard, of no AEAD of .NET's, BouncyCastle's (null). Of no state: one of all peers.
+        /// The cryptography of the SharpDTLS peers, <see cref="SharpDTLS.NetTlsCrypto"/>: the certificate's own key signs, of
+        /// one that is not to be exported too; the records hashed of .NET's, and on .NET protected of .NET's AES-GCM and
+        /// ChaCha20-Poly1305, of the processor's instructions and of no allocation of each record, where BouncyCastle's
+        /// default protects them in software and allocates of every record. Of no state: one of all peers.
         /// </summary>
-        public static SharpDTLS.ITlsCrypto Crypto { get; } =
-#if NETCOREAPP
-            new SharpDTLS.NetTlsCrypto();
-#else
-            null;
-#endif
+        public static SharpDTLS.ITlsCrypto Crypto { get; } = new SharpDTLS.NetTlsCrypto();
 
         /// <summary>Throws unless <paramref name="version"/> is DTLS 1.2 or DTLS 1.3.</summary>
         public static ushort CheckVersion(ushort version)
