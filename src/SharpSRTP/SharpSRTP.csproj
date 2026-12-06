@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
+    <PackageReference Include="SharpDTLS" Version="0.1.0" />
   </ItemGroup>
 
 	<ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0' OR '$(TargetFramework)' == 'net472'">
@@ -31,23 +32,13 @@
 		<PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" PrivateAssets="all" />
 	</ItemGroup>
 
-	<ItemGroup>
-		<!-- SharpDTLS from its sibling checkout: the span transports and data events of 0.1.0 -->
-		<ProjectReference Include="..\..\..\SharpDTLS\src\SharpDTLS\SharpDTLS.csproj" />
-	</ItemGroup>
-
 	<PropertyGroup>
 		<!-- a symbol gone from the API fails the build; one added warns, until listed: an addition breaks no one -->
 		<WarningsAsErrors>$(WarningsAsErrors);RS0017</WarningsAsErrors>
 		<!-- overloads with optional parameters are a style choice here, not a break -->
 		<NoWarn>$(NoWarn);RS0026;RS0027</NoWarn>
 		<EnablePackageValidation>true</EnablePackageValidation>
-		<PackageValidationBaselineVersion>0.6.0</PackageValidationBaselineVersion>
+		<PackageValidationBaselineVersion>0.7.0</PackageValidationBaselineVersion>
 	</PropertyGroup>
-
-  <ItemGroup>
-    <!-- net8.0 is no longer a target: of the last release's, its apps have netstandard2.0's -->
-    <PackageValidationBaselineFrameworkToIgnore Include="net8.0" />
-  </ItemGroup>
 
 </Project>
